@@ -207,34 +207,139 @@ function updateRunning(){
   $('audienceStatus').textContent=state.running?(microphone.status==='live'?'Listening':'Reading your explanation'):'Ready to listen';
   $('learnMode').disabled=state.running||state.elapsed>0;$('testMode').disabled=state.running||state.elapsed>0;
 }
-function pause(){if(state.running){state.elapsed=elapsed();state.running=false;}analysisTrigger.cancel();stopMic();updateRunning();renderClock();}
+function startSession(){state.reviewing=false;renderFactChecks();state.running=true;state.startTime=Date.now();updateRunning();scheduleAnalysis();}
+function pause(){if(state.running){state.elapsed=elapsed();state.running=false;}analysisTrigger.cancel();stopMic();pauseDemo();updateRunning();renderClock();}
 $('startBtn').onclick=async()=>{
   if(state.running){pause();return;}
   if(state.mode==='test'&&state.elapsed>=state.duration){notice('This timed session has ended. Start a new lesson to try again.');return;}
-  state.reviewing=false;renderFactChecks();state.running=true;state.startTime=Date.now();updateRunning();scheduleAnalysis();
+  if(demo){startDemo();return;}
+  startSession();
   notice(state.live?'Classroom started. Explain your topic, then pause to let your students respond.':'Demo classroom started. Try the sample explanation to see the intended flow.');
   if(microphone.status!=='live')await enableMic();
 };
 setInterval(renderClock,1000);
 function setMode(mode){if(state.running||state.elapsed>0)return;state.mode=mode;$('learnMode').classList.toggle('active',mode==='learn');$('testMode').classList.toggle('active',mode==='test');$('learnMode').setAttribute('aria-pressed',mode==='learn');$('testMode').setAttribute('aria-pressed',mode==='test');$('clockLabel').textContent=mode==='learn'?'Self-paced':'Time remaining';$('hintBtn').disabled=mode==='test'&&!state.hints;renderClock();renderFactChecks();}
 $('learnMode').onclick=()=>setMode('learn');$('testMode').onclick=()=>setMode('test');
-function finish(){pause();stopCamera();state.reviewing=true;renderFactChecks();$('reviewFactChecks').replaceChildren(...Array.from($('factChecks').children,c=>c.cloneNode(true)));$('reviewFactChecks').querySelectorAll('.source-link').forEach((button,i)=>{const refs=orderedFactChecks().flatMap(c=>c.citations);button.onclick=()=>openSource(refs[i]);});$('reviewScore').textContent=state.lastResult?.score==null?'—':`${state.lastResult.score}/100`;$('reviewFeedback').textContent=state.lastResult?.feedback||'No classroom feedback yet. Explain a topic and ask your students a question.';$('reviewConcepts').textContent=state.notes.length;$('reviewRequests').textContent=state.analyses;$('reviewSource').textContent=state.live?'Provisional AI practice feedback, not a validated exam grade. Integrity detection is not implemented.':'Demo results. No real AI grading or drawing interpretation. Integrity detection is not implemented.';$('reviewDialog').showModal();}
+function finish(){pause();stopDemo();stopCamera();state.reviewing=true;renderFactChecks();$('reviewFactChecks').replaceChildren(...Array.from($('factChecks').children,c=>c.cloneNode(true)));$('reviewFactChecks').querySelectorAll('.source-link').forEach((button,i)=>{const refs=orderedFactChecks().flatMap(c=>c.citations);button.onclick=()=>openSource(refs[i]);});$('reviewScore').textContent=state.lastResult?.score==null?'—':`${state.lastResult.score}/100`;$('reviewFeedback').textContent=state.lastResult?.feedback||'No classroom feedback yet. Explain a topic and ask your students a question.';$('reviewConcepts').textContent=state.notes.length;$('reviewRequests').textContent=state.analyses;$('reviewSource').textContent=state.live?'Provisional AI practice feedback, not a validated exam grade. Integrity detection is not implemented.':'Demo results. No real AI grading or drawing interpretation. Integrity detection is not implemented.';$('reviewDialog').showModal();}
 $('endBtn').onclick=finish;$('reviewNav').onclick=finish;
 $('analyzeBtn').onclick=()=>analyze();$('hintBtn').onclick=()=>analyze(true);
-$('transcript').oninput=()=>{state.changedAt=Date.now();resizeTranscript();scheduleAnalysis();};
-$('sampleBtn').onclick=()=>{
-  if(state.topic!=='How photosynthesis works'){notice('Start a new lesson with the default photosynthesis topic to try the sample.');return;}
-  $('transcript').value='Plants use sunlight to turn water and carbon dioxide into glucose. This process is called photosynthesis. Chlorophyll absorbs light energy in the chloroplasts. The glucose stores chemical energy that the plant can use to grow. Oxygen is released as a byproduct.';
-  resizeTranscript();
-  analyze();
-};
+$('transcript').oninput=()=>{stopDemo();state.changedAt=Date.now();resizeTranscript();scheduleAnalysis();};
+const script=[
+  'How does a plant make its own food? Let’s start with a leaf and follow the sunlight.',
+  'Inside the leaf are tiny structures called chloroplasts. They contain a green pigment called chlorophyll.',
+  'Chlorophyll absorbs light energy from the sun. Now we need two more ingredients.',
+  'The roots take up water from the soil, and the stem carries it up to the leaves.',
+  'Carbon dioxide comes from the air. It enters the leaf through tiny openings called stomata.',
+  'Using light energy, the plant turns carbon dioxide and water into sugars such as glucose.',
+  'That process is photosynthesis. The glucose stores chemical energy that the plant can use to grow.',
+  'Oxygen is released as a byproduct. It leaves through those same openings and goes back into the air.'
+].map(line=>line.split(' '));
+const voice=$('demoVoice');
+voice.disabled=!window.speechSynthesis||!window.SpeechSynthesisUtterance;
+voice.checked=!voice.disabled;
+let demo=null;
+function renderDemo(){
+  $('sampleBtn').textContent=!demo?'▶ Play demo':demo.playing?'Ⅱ Pause demo':'▶ Resume demo';
+  $('stopDemo').hidden=!demo;
+  voice.disabled=Boolean(demo?.playing)||!window.speechSynthesis||!window.SpeechSynthesisUtterance;
+  $('transcriptStatus').textContent=!demo?'Mic muted · type or enable microphone':
+    !demo.playing?'Demo paused':voice.checked?'Demo narration':'Text demo';
+}
+function pauseDemo(){
+  if(!demo?.playing)return;
+  demo.playing=false;
+  clearTimeout(demo.timer);
+  clearTimeout(demo.watchdog);
+  demo.turn=null;
+  if(voice.checked)window.speechSynthesis.cancel();
+  renderDemo();
+}
+function stopDemo(){
+  if(!demo)return;
+  pauseDemo();
+  demo=null;
+  renderDemo();
+}
+function playLine(){
+  const run=demo;
+  const words=script[run.line];
+  const turn=run.turn={};
+  const current=()=>run.turn===turn;
+  let speaking=voice.checked;
+  function advance(){
+    if(!current()||speaking||run.word<words.length)return;
+    run.word=0;
+    run.line++;
+    run.turn=null;
+    if(run.line===script.length){stopDemo();return;}
+    run.timer=setTimeout(playLine,900);
+  }
+  function reveal(){
+    if(!current())return;
+    receiveCaptionText({final:words[run.word++]});
+    $('transcript').scrollTop=$('transcript').scrollHeight;
+    if(run.word<words.length)run.timer=setTimeout(reveal,420);
+    else advance();
+  }
+  if(speaking){
+    const synth=window.speechSynthesis;
+    function ended(failed){
+      if(!current()||!speaking)return;
+      speaking=false;
+      clearTimeout(run.watchdog);
+      if(failed){
+        voice.checked=false;
+        synth.cancel();
+        renderDemo();
+        $('transcriptStatus').textContent='Voice unavailable · text demo';
+      }
+      advance();
+    }
+    try{
+      const utterance=new SpeechSynthesisUtterance(words.slice(run.word).join(' '));
+      utterance.lang='en-US';
+      utterance.rate=0.95;
+      utterance.onend=()=>ended(false);
+      utterance.onerror=()=>ended(true);
+      run.watchdog=setTimeout(()=>ended(true),18000);
+      synth.speak(utterance);
+    }catch{ended(true);}
+  }
+  reveal();
+}
+function startDemo(){
+  if(state.mode!=='learn'||state.topic!=='How photosynthesis works'){
+    notice('Select Learn IT and the default photosynthesis lesson to play the demo.',true);
+    return;
+  }
+  const input=$('transcript');
+  if(!demo&&input.value.trim()&&!window.confirm('Replace your transcript with the photosynthesis demo?'))return;
+  stopMic();
+  window.speechSynthesis?.cancel();
+  notice('');
+  if(!demo){
+    input.value='';
+    demo={line:0,word:0};
+  }
+  if(!state.running)startSession();
+  demo.playing=true;
+  renderDemo();
+  if(demo.word===script[demo.line].length){
+    demo.line++;
+    demo.word=0;
+    if(demo.line===script.length){stopDemo();return;}
+  }
+  playLine();
+}
+$('sampleBtn').onclick=()=>demo?.playing?pause():startDemo();
+$('stopDemo').onclick=stopDemo;
 function openSetup(){if(state.busy){notice('Wait for the classroom to finish thinking before changing your lesson.');return;}pause();$('topicInput').value=state.topic;$('materialsInput').value=state.materials;$('durationInput').value=state.duration/60;$('hintsInput').checked=state.hints;renderLessonImages();$('setupDialog').showModal();}
 $('newLesson').onclick=openSetup;$('settingsBtn').onclick=openSetup;$('materialsNav').onclick=openSetup;
 $('classroomNav').onclick=()=>window.scrollTo({top:0,behavior:'smooth'});
 let pendingLessonImages=[];
 $('setupForm').onsubmit=async e=>{
   e.preventDefault();if(importingImages)return;const topic=$('topicInput').value.trim();if(!topic)return;
-  state.epoch++;state.elapsed=0;state.lastCall=0;state.lastSent='';state.previousBoard=null;state.boardRevision=-1;state.notes=[];state.analyses=0;state.lastResult=null;state.autoBlocked=false;classroomStatus('Waiting for your explanation');$('recentSpeech').textContent='Your spoken words will appear here.';
+  stopDemo();state.epoch++;state.elapsed=0;state.lastCall=0;state.lastSent='';state.previousBoard=null;state.boardRevision=-1;state.notes=[];state.analyses=0;state.lastResult=null;state.autoBlocked=false;classroomStatus('Waiting for your explanation');$('recentSpeech').textContent='Your spoken words will appear here.';
   state.topic=topic;state.materials=$('materialsInput').value.slice(0,18000);state.duration=Number($('durationInput').value)*60;state.hints=$('hintsInput').checked;
   noteSnapshots.clear();noteOrder.clear();followNotes(true);referenceTab('notes');
   state.activeQuestion=null;state.factChecks=[];state.answerHistory=[];state.reviewing=false;document.body.classList.remove('question-answered');$('answerReceipt').hidden=true;$('answerStatus').hidden=true;$('answerFeedback').hidden=true;$('answerEvidence').hidden=true;$('checkAnswer').hidden=true;renderFactChecks();
@@ -386,6 +491,7 @@ function renderMicrophoneLevel(level){
 }
 function stopMic(){state.micWanted=false;stopCaptions();microphone.stop();}
 async function enableMic(){
+  stopDemo();
   if(microphone.status==='requesting'&&state.micStartPromise)return state.micStartPromise;
   if(!navigator.mediaDevices?.getUserMedia||!(window.AudioContext||window.webkitAudioContext)){
     renderMicrophoneState('error',new Error('Live microphone input is unavailable here. Open TeachIT in Chrome or Edge, or type your explanation.'));return false;
@@ -399,8 +505,8 @@ function startCaptions(){
 $('micBtn').onclick=()=>{if(state.micWanted||microphone.status==='requesting'){stopMic();return;}enableMic();};
 $('retryCaptions').onclick=async()=>{captions.stop();if(microphone.status==='live')startCaptions();else await enableMic();};
 $('retryClassroom').onclick=()=>analyze();
-$('speakQuestion').onclick=()=>{if(!('speechSynthesis'in window)){notice('Speech playback is unavailable in this browser.');return;}speechSynthesis.cancel();speechSynthesis.speak(new SpeechSynthesisUtterance($('questionText').textContent));};
-window.addEventListener('pagehide',()=>{stopCamera();stopMic();});
+$('speakQuestion').onclick=()=>{if(!('speechSynthesis'in window)){notice('Speech playback is unavailable in this browser.');return;}pauseDemo();speechSynthesis.cancel();speechSynthesis.speak(new SpeechSynthesisUtterance($('questionText').textContent));};
+window.addEventListener('pagehide',()=>{stopDemo();stopCamera();stopMic();});
 try{const response=await fetch('/api/config');if(!response.ok)throw Error();const config=await response.json();state.live=config.live;state.vision=config.vision;$('connection').textContent=config.live?'● AI configured':'● Demo mode';$('notesLabel').textContent=config.live?'LIVE':'DEMO';$('connection').title=config.live?config.model:'No API key configured';if(config.live)$('captureStatus').textContent=config.vision?'Selected board snapshots + explanation on analysis.':'Text-only mode · enable vision after verifying model support.';}catch{notice('Could not connect to the local server. Restart with npm start.',true);}
 
 renderFactChecks();

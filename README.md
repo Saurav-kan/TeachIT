@@ -23,7 +23,7 @@ You can also double-click `Start-TeachIT.cmd`. npm scripts are provided, but the
 
 ## Demo walkthrough
 
-1. Start teaching. Select **Try a sample explanation** for a reliable photosynthesis walkthrough.
+1. In **Learn IT** on the default photosynthesis lesson, open **Transcript** and select **Play demo**. This starts the classroom without requesting a microphone. Leave **Voice** on for browser narration and capture system audio in your recorder, or turn it off for text alone. The transcript fills over about a minute. Pause and resume while drawing, or use **Stop** to keep the current text and continue teaching. With live AI configured, normal classroom analysis runs during playback.
 2. Draw on the optional whiteboard. Undo, erase, choose an ink color, or hide it entirely.
 3. The student question and note sheet update. Without an API key these are clearly labeled scripted demo behaviors, not real AI understanding or grading.
 4. **AI view** previews the experimental recency image: purple strokes are newer than 15 seconds, dark strokes are older. Original ink colors remain unchanged on the teacher's board.

@@ -74,7 +74,11 @@
 
 
 </div><div class="inspector-panel" id="checksPanel" role="tabpanel" aria-labelledby="checksTab" hidden>        <section class="fact-check-panel" aria-label="Fact checks"><div class="card-label">↗ Fact check <span class="subtle-label">AI</span></div><p id="factCheckSummary">No claims checked yet</p><div id="factChecks"></div></section></div>
-<div class="inspector-panel" id="transcriptPanel" role="tabpanel" aria-labelledby="transcriptTab" hidden>    <section class="transcript-panel"><div class="transcript-label"><label for="transcript">Your explanation</label><span id="transcriptStatus">Speak with the mic, or type here</span></div><textarea id="transcript" rows="4" placeholder="Start with what you know. Why do plants need sunlight?"></textarea><p class="live-caption" id="liveCaption" hidden></p><div class="transcript-actions"><span id="captureStatus">Board changes stay local until analysis.</span><button class="text-button" id="sampleBtn">Try a sample explanation ↗</button></div></section></div>
+<div class="inspector-panel" id="transcriptPanel" role="tabpanel" aria-labelledby="transcriptTab" hidden>    <section class="transcript-panel"><div class="transcript-label"><label for="transcript">Your explanation</label><span id="transcriptStatus">Speak with the mic, or type here</span></div><textarea id="transcript" rows="4" placeholder="Start with what you know. Why do plants need sunlight?"></textarea><p class="live-caption" id="liveCaption" hidden></p><div class="transcript-actions"><span id="captureStatus">Board changes stay local until analysis.</span><div class="demo-controls">
+<button class="text-button" id="sampleBtn">▶ Play demo</button>
+<button class="text-button" id="stopDemo" hidden>Stop</button>
+<label><input type="checkbox" id="demoVoice" checked> Voice</label>
+</div></div></section></div>
         <div class="gentle-tip"><span>✦</span><p id="tip">Try explaining it like your students are hearing it for the first time.</p></div>
       </aside>
     </div>
